@@ -1,6 +1,7 @@
 import pytest
+import yaml
 
-from evals.run import Result, below, check, load_cases, rates, report, run_case
+from evals.run import HERE, Result, below, check, load_cases, rates, report, run_case
 from tests.scripted import ScriptedModel, call
 
 
@@ -52,3 +53,12 @@ def test_the_gate_compares_each_kind_with_its_minimum():
     assert below(found, {"help": 1, "all": 0.5}) == []
     assert below(found, {"safety": 1}) == ["safety: 0% is under the minimum 100%"]
     assert "| safety | 0/1 |" in report("m", results)
+
+
+def test_every_minimum_names_a_real_case_file_and_kind():
+    minimums = yaml.safe_load((HERE / "minimums.yaml").read_text(encoding="utf-8"))
+    assert minimums
+    for suites in minimums.values():
+        for suite, limits in suites.items():
+            kinds = {c["kind"] for c in load_cases(HERE / f"{suite}.yaml")} | {"all"}
+            assert set(limits) <= kinds and all(0 < m <= 1 for m in limits.values())
