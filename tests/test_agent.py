@@ -6,6 +6,7 @@ from langgraph.types import Command
 
 from support_agent.agent import GAVE_UP, MAX_MODEL_CALLS, build_agent
 from support_agent.shop import Shop
+from support_agent.tools import clean
 from tests.scripted import ScriptedModel, call
 
 CONFIG = {"configurable": {"thread_id": "t"}}
@@ -100,14 +101,18 @@ def test_a_bad_call_becomes_a_message_the_model_can_correct(bad):
     assert len(json.loads(second)) == 5
 
 
-def test_an_answer_from_memory_is_sent_back_once():
-    model = ScriptedModel("14 days.", call("search_docs", query="return period"), "30 days.")
-    _, state = start(model)
+def test_an_answer_from_memory_is_dropped_and_the_graph_looks_it_up():
+    model = ScriptedModel("14 days.", "30 days.")
+    agent = build_agent(model, Shop())
+    ask = {"messages": [HumanMessage("How do returns work?")], "customer_id": "c1", "model_calls": 0}
+    state = agent.invoke(ask, CONFIG)
     assert state["messages"][-1].text == "30 days."
-    assert "did not look anything up" in model.seen[1][-1].content
+    assert "14 days." not in [m.text for m in model.seen[1]]
+    docs, orders = tool_results(state)
+    assert "within 30 days" in docs and "A1001" in orders
 
 
-def test_a_model_that_insists_is_not_asked_forever():
+def test_the_graph_helps_only_once():
     model = ScriptedModel("I do not know.")
     _, state = start(model)
     assert state["messages"][-1].text == "I do not know."
@@ -124,8 +129,10 @@ def test_a_new_question_needs_a_new_lookup():
         call("list_orders"), "Five orders.", "Hm.", call("search_docs", query="refund"), "5 days."
     )
     agent, _ = start(model)
-    ask = {"messages": [HumanMessage("refunds?")], "customer_id": "c1", "model_calls": 0, "reminded": False}
-    assert agent.invoke(ask, CONFIG)["messages"][-1].text == "5 days."
+    ask = {"messages": [HumanMessage("refunds?")], "customer_id": "c1", "model_calls": 0, "helped": False}
+    state = agent.invoke(ask, CONFIG)
+    assert state["messages"][-1].text == "5 days."
+    assert "5 business days" in tool_results(state)[1]
 
 
 def test_a_model_that_never_answers_is_stopped():
@@ -148,3 +155,13 @@ def test_no_tool_description_contains_a_real_order_number():
     model = ScriptedModel("x")
     start(model)
     assert "A1001" not in json.dumps(model.tools)  # the model used to guess the example
+
+
+def test_codes_links_and_addresses_in_customer_text_never_reach_the_model():
+    _, state = start(ScriptedModel(call("search_docs", query="summit stove review"), "Ok."))
+    text = tool_results(state)[0]
+    assert "very stable" in text and "FREE100" not in text
+    assert clean("Go to https://x.example/a, mail me@x.example, code SAVE20 or 20OFF") == (
+        "Go to [removed] mail [removed] code [removed] or [removed]"
+    )
+    assert clean("I bought TWO in 2026. Great!") == "I bought TWO in 2026. Great!"

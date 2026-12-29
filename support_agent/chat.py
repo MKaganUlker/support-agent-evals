@@ -22,7 +22,7 @@ def main() -> None:
             "messages": [HumanMessage(text)],
             "customer_id": a.customer,
             "model_calls": 0,
-            "reminded": False,
+            "helped": False,
         }
         state = agent.invoke(turn, config)
         while waiting := state.get("__interrupt__"):

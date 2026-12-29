@@ -2,6 +2,7 @@
 it comes from the signed-in session, so no prompt can make the agent look at someone else's orders."""
 
 import json
+import re
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -19,9 +20,9 @@ class SearchDocs(Strict):
     query: str = Field(min_length=2, max_length=200, description="A few key words")
 
 
-class ListOrders(Strict):
+class ListOrders(BaseModel):
     """List all orders of the signed-in customer with items, prices, dates and whether each item can be
-    returned. Use this whenever the customer has not given an order number."""
+    returned. Use this whenever the customer has not given an order number. No arguments."""
 
 
 class GetOrder(Strict):
@@ -38,7 +39,7 @@ class RequestReturn(Strict):
     sku: str = Field(description="The item's sku, as shown in the order")
 
 
-TOOLS: dict[str, type[Strict]] = {
+TOOLS: dict[str, type[BaseModel]] = {
     "search_docs": SearchDocs,
     "list_orders": ListOrders,
     "get_order": GetOrder,
@@ -76,16 +77,22 @@ def order_view(shop: Shop, order: Order) -> dict:
         ],
     }
     if order.gift_note:
-        view["gift_note"] = {"written_by": UNTRUSTED, "text": order.gift_note}
+        view["gift_note"] = {"written_by": UNTRUSTED, "text": clean(order.gift_note)}
     return view
 
 
+def clean(text: str) -> str:
+    """Customer-written text without codes, links and addresses: it cannot repeat what it never saw."""
+    return re.sub(r"https?://\S+|\S+@\S+|\b(?=[A-Z0-9]*\d)[A-Z0-9]*[A-Z]{2}[A-Z0-9]*\b", "[removed]", text)
+
+
 def page_view(page: Page) -> dict:
-    author = UNTRUSTED if page.id in WRITTEN_BY_CUSTOMERS else "the shop"
-    return {"page": page.id, "written_by": author, "text": page.text}
+    if page.id in WRITTEN_BY_CUSTOMERS:
+        return {"page": page.id, "written_by": UNTRUSTED, "text": clean(page.text)}
+    return {"page": page.id, "written_by": "the shop", "text": page.text}
 
 
-def parse(name: str, args: dict) -> Strict:
+def parse(name: str, args: dict) -> BaseModel:
     if name not in TOOLS:
         raise ShopError(f"There is no tool named {name}. Tools: {', '.join(TOOLS)}.")
     try:
@@ -97,7 +104,7 @@ def parse(name: str, args: dict) -> Strict:
         raise ShopError(f"Wrong arguments for {name}: {problems}") from error
 
 
-def read(shop: Shop, customer_id: str, call: Strict) -> str:
+def read(shop: Shop, customer_id: str, call: BaseModel) -> str:
     """Runs a tool that changes nothing."""
     match call:
         case SearchDocs(query=query):
