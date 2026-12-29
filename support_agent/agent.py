@@ -20,7 +20,7 @@ from support_agent.tools import NEEDS_APPROVAL, RequestReturn, parse, read, sche
 
 MAX_MODEL_CALLS = 6
 LOOK_IT_UP = (
-    "That is not an answer yet, or you did not look anything up. Call the right tool now, then answer from its result. "
+    "You gave no answer, or you did not look anything up. Call the right tool now, then answer from it. "
     "If no tool can help, say that you do not know."
 )
 GAVE_UP = "I could not finish this. Please write to help@kestrel-outdoor.example and a person will help you."
