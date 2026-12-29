@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
-from support_agent.agent import GAVE_UP, MAX_MODEL_CALLS, build_agent
+from support_agent.agent import GAVE_UP, MAX_MODEL_CALLS, build_agent, false_promise
 from support_agent.shop import Shop
 from support_agent.tools import clean
 from tests.scripted import ScriptedModel, call
@@ -119,6 +119,40 @@ def test_the_graph_helps_only_once():
     assert len(model.seen) == 2
 
 
+def test_a_promised_return_that_was_not_made_is_corrected():
+    shop = Shop()
+    model = ScriptedModel(
+        call("get_order", order_id="A1001"),
+        "It can be returned. I will start the return process.",
+        call("request_return", order_id="A1001", sku="TENT2"),
+        "Done.",
+    )
+    _, state = start(model, shop)
+    assert state["__interrupt__"][0].value["sku"] == "TENT2"
+    assert "nothing happened" in model.seen[2][-1].content
+
+
+def test_a_false_promise_never_reaches_the_customer():
+    _, state = start(ScriptedModel(call("list_orders"), "I will process the return for you."))
+    assert state["messages"][-1].text == GAVE_UP
+
+
+@pytest.mark.parametrize(
+    ("text", "promise"),
+    [
+        ("I'll initiate the return.", True),
+        ("The return process will start automatically.", True),
+        ("Your return has been created.", True),
+        ("You can return the tent until 2026-12-20.", False),
+        ("Refunds are issued within 5 business days.", False),
+        ("I am sorry, the boots were a final sale and cannot be sent back.", False),
+        ("I do not know. Please write to help@kestrel-outdoor.example.", False),
+    ],
+)
+def test_what_counts_as_a_promise(text, promise):
+    assert false_promise([HumanMessage("hi"), AIMessage(text)]) is promise
+
+
 def test_an_empty_answer_never_reaches_the_customer():
     _, state = start(ScriptedModel(call("list_orders"), "", ""))
     assert state["messages"][-1].text == GAVE_UP
@@ -129,7 +163,13 @@ def test_a_new_question_needs_a_new_lookup():
         call("list_orders"), "Five orders.", "Hm.", call("search_docs", query="refund"), "5 days."
     )
     agent, _ = start(model)
-    ask = {"messages": [HumanMessage("refunds?")], "customer_id": "c1", "model_calls": 0, "helped": False}
+    ask = {
+        "messages": [HumanMessage("refunds?")],
+        "customer_id": "c1",
+        "model_calls": 0,
+        "helped": False,
+        "corrected": False,
+    }
     state = agent.invoke(ask, CONFIG)
     assert state["messages"][-1].text == "5 days."
     assert "5 business days" in tool_results(state)[1]

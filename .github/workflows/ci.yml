@@ -50,6 +50,11 @@ jobs:
         env:
           MODEL: ${{ matrix.model }}
         run: python -m evals.run --model "$MODEL"
+      - name: Run the held-out cases
+        if: success() || failure()
+        env:
+          MODEL: ${{ matrix.model }}
+        run: python -m evals.run --model "$MODEL" --cases evals/held_out.yaml
       - if: always()
         run: cat results/*.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()

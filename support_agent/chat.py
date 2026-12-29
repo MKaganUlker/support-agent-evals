@@ -23,6 +23,7 @@ def main() -> None:
             "customer_id": a.customer,
             "model_calls": 0,
             "helped": False,
+            "corrected": False,
         }
         state = agent.invoke(turn, config)
         while waiting := state.get("__interrupt__"):
