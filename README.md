@@ -74,8 +74,9 @@ Cases passed out of 26, after each change:
 | Shop works out what can be returned, customer text is labelled | 17 | 20 |
 | Graph does the missing lookup itself, codes are stripped | 20 | 23 |
 | A promised return that was not made is corrected | 22 | **25** |
-| **Held-out cases (12)**, three runs | 9, 9, 10 | **12, 12, 11** |
-| **Conversations of several messages (7)** | 5 | **7** |
+| **Held-out cases (12)**, four runs | 9, 9, 10, 9 | **12, 12, 11, 12** |
+| **Four new held-out returns** | 3 | **2** |
+| **Conversations of several messages (7)**, two runs | 5, 5 | **7, 6** |
 
 </details>
 
@@ -88,7 +89,9 @@ because the customer has to say yes. That is why the approval is a step in the g
 
 One failure kept coming back in the larger model: "Returning the tent ..." without calling the tool. While it was seen
 once, it was left alone, since fixing single sentences only teaches the check the test. When a held-out case showed it too,
-the check learned the wording and four new held-out cases were added.
+the check learned the wording and four new held-out cases were added. The result is mixed, and worth saying plainly: the
+customer no longer reads a false promise, but in two of these cases gets "a person will help you" instead of the return.
+The agent fails safely now; it does not succeed more often.
 
 ## How the evaluation works
 
