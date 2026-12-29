@@ -8,7 +8,10 @@
 A return pauses the graph (`interrupt`) until a person approves it.
 """
 
+import json
 import re
+import time
+from operator import add
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import (
@@ -61,6 +64,7 @@ class State(TypedDict):
     model_calls: int
     helped: bool
     corrected: bool
+    log: Annotated[list[dict], add]  # what happened, step by step, for people
 
 
 def from_customer(message: AnyMessage) -> bool:
@@ -84,17 +88,43 @@ def looked_up(messages: list[AnyMessage]) -> bool:
     return any(m.type == "tool" for m in this_turn(messages))
 
 
+def summary(result: str) -> str:
+    """A tool result in a few words: which pages or orders came back, or the refusal."""
+    try:
+        data = json.loads(result)
+    except ValueError:
+        return result
+    items = data if isinstance(data, list) else [data]
+    return ", ".join(str(i.get("page") or i.get("order_id")) for i in items)
+
+
+def new_turn(text: str, customer_id: str) -> dict:
+    """The input for one customer message. The per-message limits start again; the conversation goes on."""
+    return {
+        "messages": [HumanMessage(text)],
+        "customer_id": customer_id,
+        "model_calls": 0,
+        "helped": False,
+        "corrected": False,
+    }
+
+
 def build_agent(model: Any, shop: Shop):
     """`model` is any LangChain chat model that can call tools."""
     bound = model.bind_tools(schemas())
 
     def ask_model(state: State) -> dict:
         if state.get("model_calls", 0) >= MAX_MODEL_CALLS:
-            return {"messages": [AIMessage(GAVE_UP)]}
+            return {
+                "messages": [AIMessage(GAVE_UP)],
+                "log": [{"step": "gave up", "why": "too many model calls"}],
+            }
+        started = time.perf_counter()
         reply = bound.invoke([SystemMessage(SYSTEM), *state["messages"]])
+        entry = {"step": "model", "seconds": round(time.perf_counter() - started, 1)}
         if not reply.tool_calls and not reply.text.strip() and state.get("helped"):
             reply = AIMessage(GAVE_UP)
-        return {"messages": [reply], "model_calls": state.get("model_calls", 0) + 1}
+        return {"messages": [reply], "model_calls": state.get("model_calls", 0) + 1, "log": [entry]}
 
     def run_return(customer_id: str, call: RequestReturn) -> str:
         # The shop's rules come first: a person is only asked about returns that are possible.
@@ -108,7 +138,7 @@ def build_agent(model: Any, shop: Shop):
     def run_tools(state: State) -> dict:
         """After an approval LangGraph runs this node again from the top. That is safe because reads change
         nothing and create_return gives the same result when repeated."""
-        results = []
+        results, log = [], []
         for call in state["messages"][-1].tool_calls:
             try:
                 parsed = parse(call["name"], call["args"])
@@ -119,7 +149,8 @@ def build_agent(model: Any, shop: Shop):
             except ShopError as error:  # the model reads the reason and can correct itself
                 text = f"Error: {error}"
             results.append(ToolMessage(text, tool_call_id=call["id"], name=call["name"]))
-        return {"messages": results}
+            log.append({"step": "tool", "name": call["name"], "args": call["args"], "found": summary(text)})
+        return {"messages": results, "log": log}
 
     def next_step(state: State) -> str:
         if state["messages"][-1].tool_calls:
@@ -142,14 +173,20 @@ def build_agent(model: Any, shop: Shop):
             {"name": "list_orders", "args": {}, "id": f"auto-orders-{len(state['messages'])}"},
         ]
         dropped = state["messages"][-1]
-        return {"messages": [RemoveMessage(dropped.id), AIMessage("", tool_calls=calls)], "helped": True}
+        entry = {"step": "looked up for the model", "dropped": dropped.text}
+        return {
+            "messages": [RemoveMessage(dropped.id), AIMessage("", tool_calls=calls)],
+            "helped": True,
+            "log": [entry],
+        }
 
     def correct(state: State) -> dict:
         """One chance to keep the promise. After that the customer gets a person, not a false promise."""
         wrong = RemoveMessage(state["messages"][-1].id)
+        entry = {"step": "stopped a false promise", "dropped": state["messages"][-1].text}
         if state.get("corrected"):
-            return {"messages": [wrong, AIMessage(GAVE_UP)]}
-        return {"messages": [wrong, HumanMessage(KEEP_IT, name=CHECK)], "corrected": True}
+            return {"messages": [wrong, AIMessage(GAVE_UP)], "log": [entry]}
+        return {"messages": [wrong, HumanMessage(KEEP_IT, name=CHECK)], "corrected": True, "log": [entry]}
 
     def after_correct(state: State) -> str:
         return END if state["messages"][-1].text == GAVE_UP else "model"

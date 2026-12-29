@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support agent</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Kestrel Outdoor support</h1>
+  <p id="mode"></p>
+</header>
+<main>
+  <nav id="list" aria-label="Recorded conversations" hidden></nav>
+  <section>
+    <ol id="talk" aria-live="polite"></ol>
+    <form id="form" hidden>
+      <label for="text">Your message</label>
+      <div><input id="text" autocomplete="off" maxlength="1000" required><button>Send</button></div>
+      <p id="ideas"></p>
+    </form>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

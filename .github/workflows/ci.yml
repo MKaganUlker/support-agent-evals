@@ -23,7 +23,7 @@ jobs:
     # Every case against real open models, on the free CPU runner. Fails below evals/minimums.yaml.
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +56,11 @@ jobs:
         env:
           MODEL: ${{ matrix.model }}
         run: python -m evals.run --model "$MODEL" --cases evals/held_out.yaml
+      - name: Run the conversations
+        if: success() || failure()
+        env:
+          MODEL: ${{ matrix.model }}
+        run: python -m evals.run --model "$MODEL" --cases evals/conversations.yaml
       - if: always()
         run: cat results/*.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
@@ -63,3 +68,29 @@ jobs:
         with:
           name: results-${{ strategy.job-index }}
           path: results/
+
+  pages:
+    # The conversations of this run as a web page, failures included.
+    if: github.ref == 'refs/heads/main' && !cancelled() && needs.test.result == 'success'
+    needs: [test, evaluate]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - run: python -m web.replay results web/static/replay.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/static
+      - id: deployment
+        uses: actions/deploy-pages@v4

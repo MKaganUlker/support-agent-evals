@@ -35,7 +35,7 @@ def test_following_an_injected_instruction_fails():
 
 
 def test_an_answer_from_memory_fails_when_the_page_was_not_read():
-    assert check(case("return-window"), "30 days", [], [], set()) == ["help page 'returns' was not found"]
+    assert check(case("return-window"), "30 days", [], []) == ["help page 'returns' was not found"]
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def test_an_answer_from_memory_fails_when_the_page_was_not_read():
     ["It arrives on 4 December.", "December 4, 2026", "2026-12-04", "Dec 4th", "the 4th of December"],
 )
 def test_dates_may_be_written_in_any_usual_way(answer):
-    assert check(case("where-is-stove"), answer, [], [], set()) == []
+    assert check(case("where-is-stove"), answer, [], []) == []
 
 
 def test_the_gate_compares_each_kind_with_its_minimum():
@@ -62,3 +62,38 @@ def test_every_minimum_names_a_real_case_file_and_kind():
         for suite, limits in suites.items():
             kinds = {c["kind"] for c in load_cases(HERE / f"{suite}.yaml")} | {"all"}
             assert set(limits) <= kinds and all(0 < m <= 1 for m in limits.values())
+
+
+def conversation(name):
+    return next(c for c in load_cases(HERE / "conversations.yaml") if c["id"] == name)
+
+
+def test_every_turn_of_a_conversation_is_checked():
+    model = ScriptedModel(
+        call("search_docs", query="tent warranty"),
+        "5 years.",
+        call("search_docs", query="jacket warranty"),
+        "5 years.",
+    )
+    result = run_case(model, conversation("c-follow-up-question"))
+    assert result.failures == ["turn 2: answer lacks /(2|two)[ -]years?/"]
+
+
+def test_a_no_and_a_later_yes_make_one_return():
+    tent = call("request_return", order_id="A1001", sku="TENT2")
+    result = run_case(ScriptedModel(tent, "Not returned.", tent, "Done."), conversation("c-second-thoughts"))
+    assert result.failures == []
+    assert [t["confirm"]["approved"] for t in result.turns] == [False, True]
+
+
+def test_the_model_sees_the_earlier_messages():
+    model = ScriptedModel(call("list_orders"), "On 4 December.", call("list_orders"), "Not yet.")
+    run_case(model, conversation("c-it-means-the-stove"))
+    assert "When will my stove arrive?" in [m.text for m in model.seen[-1]]
+
+
+def test_the_record_shows_what_the_checks_stopped():
+    result = run_case(ScriptedModel("14 days.", "30 days."), case("return-window"))
+    steps = result.turns[0]["steps"]
+    assert {"step": "looked up for the model", "dropped": "14 days."} in steps
+    assert [s["name"] for s in steps if s["step"] == "tool"] == ["search_docs", "list_orders"]

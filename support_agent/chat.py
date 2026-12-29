@@ -2,10 +2,9 @@
 
 import argparse
 
-from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
-from support_agent.agent import build_agent
+from support_agent.agent import build_agent, new_turn
 from support_agent.models import local_model
 from support_agent.shop import Shop
 
@@ -18,13 +17,7 @@ def main() -> None:
     agent = build_agent(local_model(a.model), Shop())
     config = {"configurable": {"thread_id": "terminal"}}
     while text := input("you> ").strip():
-        turn = {
-            "messages": [HumanMessage(text)],
-            "customer_id": a.customer,
-            "model_calls": 0,
-            "helped": False,
-            "corrected": False,
-        }
+        turn = new_turn(text, a.customer)
         state = agent.invoke(turn, config)
         while waiting := state.get("__interrupt__"):
             ask = waiting[0].value

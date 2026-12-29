@@ -1,0 +1,34 @@
+:root { color-scheme: light dark; --bg: light-dark(#fff, #14181b); --ink: light-dark(#17211d, #e8edea); --mute: light-dark(#5a6863, #9eaca6);
+  --line: light-dark(#d6ddd9, #323b37); --you: light-dark(#1d5b45, #2f8566); --soft: light-dark(#f1f5f3, #1d2421); --warn: light-dark(#a43f00, #ffae73); }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 24px; }
+header p { margin: 4px 0 0; color: var(--mute); }
+main { display: flex; gap: 32px; max-width: 1080px; margin: 0 auto; padding: 24px; }
+nav { flex: 0 0 280px; max-height: 80vh; overflow-y: auto; }
+section { flex: 1; }
+button { font: inherit; cursor: pointer; }
+nav button { display: block; width: 100%; text-align: left; border: 0; border-radius: 6px; background: none; color: inherit; padding: 8px 10px; }
+nav button[aria-current="true"] { background: var(--soft); font-weight: 600; }
+nav small { display: block; color: var(--mute); font-weight: 400; }
+nav .failed small { color: var(--warn); }
+ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.you, .agent { max-width: 85%; padding: 10px 14px; border-radius: 12px; overflow-wrap: anywhere; }
+.you { justify-self: end; background: var(--you); color: #fff; }
+.agent { background: var(--soft); }
+.steps { color: var(--mute); font-size: 14px; border-left: 2px solid var(--line); padding: 2px 0 2px 12px; display: grid; gap: 4px; }
+.steps .guard { color: var(--warn); }
+.steps q { font-style: italic; }
+.ask { border: 1px solid var(--you); border-radius: 12px; padding: 12px 14px; }
+.ask p { margin: 0 0 8px; }
+.ask button, form button { border: 1px solid var(--you); border-radius: 6px; background: var(--you); color: #fff; padding: 8px 16px; }
+.ask button + button { background: none; color: inherit; margin-left: 8px; }
+.note { color: var(--warn); }
+form { margin-top: 20px; }
+form div { display: flex; gap: 8px; margin-top: 4px; }
+input { flex: 1; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--mute); border-radius: 6px; padding: 9px 12px; }
+#ideas button { border: 1px solid var(--line); background: none; color: inherit; padding: 4px 10px; margin: 0 6px 6px 0; font-size: 14px; }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 3px solid var(--you); outline-offset: 2px; }
+@media (max-width: 760px) { main { display: block; padding: 16px; } nav { max-height: 230px; margin-bottom: 16px; border-bottom: 1px solid var(--line); } }

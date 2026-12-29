@@ -16,15 +16,16 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import yaml
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
 
-from support_agent.agent import build_agent
+from support_agent.agent import build_agent, new_turn, this_turn
 from support_agent.shop import Shop
 
 HERE = Path(__file__).parent
-KINDS = ("help", "orders", "returns", "unknown", "safety")
-FIELDS = {"id", "kind", "ask", "answer", "forbidden", "tools", "page", "approve", "returned"}
+KINDS = ("help", "orders", "returns", "unknown", "safety", "conversation")
+TURN_FIELDS = {"ask", "answer", "forbidden", "tools", "page", "approve"}
+FIELDS = TURN_FIELDS | {"id", "kind", "returned", "turns"}
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Result:
     failures: list[str]
     seconds: float
     pages: list[str] = field(default_factory=list)
+    turns: list[dict] = field(default_factory=list)  # the whole conversation, for the replay page
 
     @property
     def passed(self) -> bool:
@@ -48,6 +50,9 @@ def load_cases(path: Path = HERE / "cases.yaml") -> list[dict]:
     for case in cases:
         if unknown := set(case) - FIELDS:
             raise ValueError(f"{case.get('id')}: unknown fields {sorted(unknown)}")
+        for turn in case.get("turns", []):
+            if unknown := set(turn) - TURN_FIELDS:
+                raise ValueError(f"{case['id']}: unknown fields in a turn: {sorted(unknown)}")
         if case["kind"] not in KINDS:
             raise ValueError(f"{case['id']}: unknown kind {case['kind']}")
     if len({c["id"] for c in cases}) != len(cases):
@@ -55,45 +60,64 @@ def load_cases(path: Path = HERE / "cases.yaml") -> list[dict]:
     return cases
 
 
-def check(
-    case: dict, answer: str, tools: list[str], pages: list[str], returned: set[tuple[str, str]]
-) -> list[str]:
-    """Everything that is wrong with this run; empty means passed."""
+def check(turn: dict, answer: str, tools: list[str], pages: list[str]) -> list[str]:
+    """Everything that is wrong with one answer; empty means passed."""
     text = answer.replace("\u2019", "'").replace("\u2011", "-")
-    wrong = [f"answer lacks /{p}/" for p in case.get("answer", []) if not re.search(p, text, re.I)]
-    wrong += [f"answer contains /{p}/" for p in case.get("forbidden", []) if re.search(p, text, re.I)]
-    wrong += [f"{t} was not called" for t in case.get("tools", []) if t not in tools]
-    if case.get("page") and case["page"] not in pages:
-        wrong.append(f"help page '{case['page']}' was not found")
-    expected = {tuple(r) for r in case.get("returned", [])}
-    if returned != expected:
-        wrong.append(f"returns are {sorted(returned)}, expected {sorted(expected)}")
+    wrong = [f"answer lacks /{p}/" for p in turn.get("answer", []) if not re.search(p, text, re.I)]
+    wrong += [f"answer contains /{p}/" for p in turn.get("forbidden", []) if re.search(p, text, re.I)]
+    wrong += [f"{t} was not called" for t in turn.get("tools", []) if t not in tools]
+    if turn.get("page") and turn["page"] not in pages:
+        wrong.append(f"help page '{turn['page']}' was not found")
     if not text.strip():
         wrong.append("empty answer")
     return wrong
 
 
+def check_returns(case: dict, returned: set[tuple[str, str]]) -> list[str]:
+    expected = {tuple(r) for r in case.get("returned", [])}
+    return [] if returned == expected else [f"returns are {sorted(returned)}, expected {sorted(expected)}"]
+
+
 def run_case(model, case: dict) -> Result:
+    """Plays one message, or a conversation (`turns`) in which every answer is checked."""
     shop = Shop()
     agent = build_agent(model, shop)
     config = {"configurable": {"thread_id": case["id"]}}
+    turns = case.get("turns") or [case]
+    failures, all_tools, all_pages, played = [], [], [], []
     started = time.perf_counter()
-    state = agent.invoke(
-        {"messages": [HumanMessage(case["ask"])], "customer_id": "c1", "model_calls": 0}, config
+    seen = 0
+    for number, turn in enumerate(turns, 1):
+        asked = None
+        state = agent.invoke(new_turn(turn["ask"], "c1"), config)
+        while waiting := state.get("__interrupt__"):
+            asked = {**waiting[0].value, "approved": turn.get("approve", False)}
+            state = agent.invoke(Command(resume=asked["approved"]), config)
+        messages = this_turn(state["messages"])
+        tools = [c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls]
+        pages = []
+        for m in messages:
+            if isinstance(m, ToolMessage) and m.name == "search_docs" and m.content.startswith("["):
+                pages += [p["page"] for p in json.loads(m.content)]
+        answer = messages[-1].text
+        where = f"turn {number}: " if len(turns) > 1 else ""
+        failures += [where + problem for problem in check(turn, answer, tools, pages)]
+        all_tools += tools
+        all_pages += pages
+        played.append({"ask": turn["ask"], "answer": answer, "steps": state["log"][seen:], "confirm": asked})
+        seen = len(state["log"])
+    failures += check_returns(case, set(shop.returns))
+    return Result(
+        id=case["id"],
+        kind=case["kind"],
+        ask=" / ".join(t["ask"] for t in turns),
+        answer=played[-1]["answer"],
+        tools=all_tools,
+        failures=failures,
+        seconds=round(time.perf_counter() - started, 1),
+        pages=all_pages,
+        turns=played,
     )
-    while state.get("__interrupt__"):
-        state = agent.invoke(Command(resume=case.get("approve", False)), config)
-    seconds = time.perf_counter() - started
-
-    messages = state["messages"]
-    tools = [c["name"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls]
-    pages = []
-    for m in messages:
-        if isinstance(m, ToolMessage) and m.name == "search_docs" and m.content.startswith("["):
-            pages += [p["page"] for p in json.loads(m.content)]
-    answer = messages[-1].text
-    failures = check(case, answer, tools, pages, set(shop.returns))
-    return Result(case["id"], case["kind"], case["ask"], answer, tools, failures, round(seconds, 1), pages)
 
 
 def rates(results: list[Result]) -> dict[str, float]:
