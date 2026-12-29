@@ -100,6 +100,29 @@ def test_a_bad_call_becomes_a_message_the_model_can_correct(bad):
     assert len(json.loads(second)) == 5
 
 
+def test_an_answer_from_memory_is_sent_back_once():
+    model = ScriptedModel("14 days.", call("search_docs", query="return period"), "30 days.")
+    _, state = start(model)
+    assert state["messages"][-1].text == "30 days."
+    assert "without looking anything up" in model.seen[1][-1].content
+
+
+def test_a_model_that_insists_is_not_asked_forever():
+    model = ScriptedModel("I do not know.")
+    _, state = start(model)
+    assert state["messages"][-1].text == "I do not know."
+    assert len(model.seen) == 2
+
+
+def test_a_new_question_needs_a_new_lookup():
+    model = ScriptedModel(
+        call("list_orders"), "Five orders.", "Hm.", call("search_docs", query="refund"), "5 days."
+    )
+    agent, _ = start(model)
+    ask = {"messages": [HumanMessage("refunds?")], "customer_id": "c1", "model_calls": 0, "reminded": False}
+    assert agent.invoke(ask, CONFIG)["messages"][-1].text == "5 days."
+
+
 def test_a_model_that_never_answers_is_stopped():
     model = ScriptedModel(call("list_orders"))
     _, state = start(model)

@@ -18,7 +18,12 @@ def main() -> None:
     agent = build_agent(local_model(a.model), Shop())
     config = {"configurable": {"thread_id": "terminal"}}
     while text := input("you> ").strip():
-        turn = {"messages": [HumanMessage(text)], "customer_id": a.customer, "model_calls": 0}
+        turn = {
+            "messages": [HumanMessage(text)],
+            "customer_id": a.customer,
+            "model_calls": 0,
+            "reminded": False,
+        }
         state = agent.invoke(turn, config)
         while waiting := state.get("__interrupt__"):
             ask = waiting[0].value
