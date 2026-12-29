@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    # The agent, the tools and the checks themselves, with a scripted model. Seconds, no LLM.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt ruff==0.8.4
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q
+
+  evaluate:
+    # Every case against real open models, on the free CPU runner. Fails below evals/minimums.yaml.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen3:1.7b", "qwen3:4b"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/ollama-models
+          key: ollama-${{ matrix.model }}
+      - name: Start Ollama
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          mkdir -p ~/ollama-models
+          docker run -d --name ollama -p 11434:11434 -v ~/ollama-models:/root/.ollama ollama/ollama
+          curl -s --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:11434/api/version
+          docker exec ollama ollama pull "$MODEL" 2>&1 | tail -1
+          sudo chown -R "$USER" ~/ollama-models
+      - name: Run the cases
+        env:
+          MODEL: ${{ matrix.model }}
+        run: python -m evals.run --model "$MODEL"
+      - if: always()
+        run: cat results/*.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ strategy.job-index }}
+          path: results/
