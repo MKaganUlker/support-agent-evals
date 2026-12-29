@@ -143,6 +143,10 @@ def test_a_false_promise_never_reaches_the_customer():
         ("I'll initiate the return.", True),
         ("The return process will start automatically.", True),
         ("Your return has been created.", True),
+        ("Returning the Ridge tent (SKU: TENT2) from order A1001.", True),
+        ("It is within the window. Initiating the return now.", True),
+        ("Return shipping is free. Returning an item costs nothing.", True),  # harmless: one more model call
+        ("The tent is worth returning before 2026-12-20.", False),
         ("You can return the tent until 2026-12-20.", False),
         ("Refunds are issued within 5 business days.", False),
         ("I am sorry, the boots were a final sale and cannot be sent back.", False),

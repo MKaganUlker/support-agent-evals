@@ -39,7 +39,8 @@ KEEP_IT = (
 PROMISE = re.compile(
     r"\b(I will|I'll|I have|I've|I am|I'm|let me)\b[^.?!]*"
     r"\b(start|initiat|process|creat|arrang|request|return)"
-    r"|\breturn (process )?(has been|was|is being|will be|will start)",
+    r"|\breturn (process )?(has been|was|is being|will be|will start)"
+    r"|(^|[.!?]\s+)(returning|initiating|processing|starting)\b",
     re.I,
 )
 GAVE_UP = "I could not finish this. Please write to help@kestrel-outdoor.example and a person will help you."

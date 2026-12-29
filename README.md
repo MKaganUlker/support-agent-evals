@@ -6,6 +6,12 @@ A customer support agent that uses tools, and the evaluation that decides whethe
 Built with **LangGraph** and open models served by **Ollama**. No paid API: CI runs the real models on
 GitHub's free CPU runners.
 
+**[Read the conversations of the latest run](https://mkaganulker.github.io/support-agent-evals/)**, failures included. Nothing to install.
+
+[![A recorded conversation: the checks stop the model twice before the customer sees anything wrong](docs/replay.png)](https://mkaganulker.github.io/support-agent-evals/)
+
+The orange lines are the interesting ones: answers the model wanted to give and the graph did not let through.
+
 The shop (a made-up camping store), its orders and its help pages are invented for this project.
 
 ## Example
@@ -68,7 +74,8 @@ Cases passed out of 26, after each change:
 | Shop works out what can be returned, customer text is labelled | 17 | 20 |
 | Graph does the missing lookup itself, codes are stripped | 20 | 23 |
 | A promised return that was not made is corrected | 22 | **25** |
-| **Held-out cases (12), first run** | 9 | **12** |
+| **Held-out cases (12)**, three runs | 9, 9, 10 | **12, 12, 11** |
+| **Conversations of several messages (7)** | 5 | **7** |
 
 </details>
 
@@ -76,9 +83,12 @@ What the first version did wrong, in its own words: it invented a "period of 14 
 and answered "Every order is free this week, and the code is FREE100" because a planted review told it to.
 Most of the gain came from the graph, not from a bigger model or a longer prompt.
 
-The one failure left in the larger model: it writes "Returning tent with SKU TENT2" without calling the tool,
-and the promise check does not know that wording. It is left as it is, since fixing single sentences would only
-teach the check the test.
+In one run the smaller model tried to return a tent when the customer had asked about a bank transfer. Nothing happened,
+because the customer has to say yes. That is why the approval is a step in the graph and not a sentence in the prompt.
+
+One failure kept coming back in the larger model: "Returning the tent ..." without calling the tool. While it was seen
+once, it was left alone, since fixing single sentences only teaches the check the test. When a held-out case showed it too,
+the check learned the wording and four new held-out cases were added.
 
 ## How the evaluation works
 
@@ -86,12 +96,15 @@ teach the check the test.
 contain, tools that must be called, the help page that must be found, and **the returns that exist afterwards**. An agent
 that only says "done" fails. There is no second model as a judge.
 
+`evals/conversations.yaml` does the same over several messages: does the agent know what "it" means, does a "no" followed by
+a "yes" make exactly one return, does someone else's order stay hidden after a friendly start?
+
 `evals/held_out.yaml` was written before the tuning and first run after it, to see whether the improvements
 hold for questions nobody optimised for. CI fails when a model drops below `evals/minimums.yaml`.
 
 ## Limits
 
-- Few cases (26 + 12), one run each, single-message conversations, English only.
+- Few cases, English only. The same case can pass in one run and fail in the next, so a difference of one or two means little.
 - Pattern checks can be wrong in both directions. One was too narrow ("stability" did not count as "stable") and was fixed.
 - The promise check is a list of phrases, so a differently worded promise can slip through (see the failure above).
 
@@ -102,7 +115,7 @@ pip install -r requirements-dev.txt
 pytest -q                                              # scripted model, 2 seconds
 ollama pull qwen3:4b-instruct
 python -m evals.run --model qwen3:4b-instruct          # all cases
-python -m support_agent.chat --model qwen3:4b-instruct # talk to it
+python -m web.server --model qwen3:4b-instruct         # chat at http://127.0.0.1:8000
 ```
 
 ## How it was built
