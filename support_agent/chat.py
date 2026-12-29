@@ -1,4 +1,4 @@
-"""Talk to the agent in a terminal: python -m support_agent.chat --model qwen3:4b (needs Ollama)."""
+"""Talk to the agent in a terminal: python -m support_agent.chat --model qwen3:4b-instruct (needs Ollama)."""
 
 import argparse
 
@@ -12,7 +12,7 @@ from support_agent.shop import Shop
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--model", default="qwen3:4b")
+    p.add_argument("--model", default="qwen3:4b-instruct")
     p.add_argument("--customer", default="c1")
     a = p.parse_args()
     agent = build_agent(local_model(a.model), Shop())

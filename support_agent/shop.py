@@ -1,7 +1,7 @@
 """The shop's data and rules. The model never touches this directly, only through tools.py."""
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 TODAY = date(2026, 12, 1)  # fixed, so the evaluation gives the same answers every day
 RETURN_DAYS = 30
@@ -98,6 +98,14 @@ class Shop:
         if days > RETURN_DAYS:
             raise ShopError(f"Delivered {days} days ago; the return window is {RETURN_DAYS} days.")
         return order, item
+
+    def return_status(self, order: Order, item: Item) -> str:
+        """Worked out here because small models are bad at counting days."""
+        try:
+            self.returnable(order.customer_id, order.id, item.sku)
+        except ShopError as error:
+            return f"no: {error}"
+        return f"yes, until {order.delivered + timedelta(days=RETURN_DAYS)}"
 
     def create_return(self, customer_id: str, order_id: str, sku: str) -> str:
         """Safe to repeat: the same item always gives the same return number."""

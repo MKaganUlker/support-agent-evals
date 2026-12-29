@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ["qwen3:1.7b", "qwen3:4b"]
+        model: ["qwen3:1.7b", "qwen3:4b-instruct"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

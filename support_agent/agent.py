@@ -20,7 +20,7 @@ from support_agent.tools import NEEDS_APPROVAL, RequestReturn, parse, read, sche
 
 MAX_MODEL_CALLS = 6
 LOOK_IT_UP = (
-    "You answered without looking anything up. Call the right tool now, then answer from its result. "
+    "That is not an answer yet, or you did not look anything up. Call the right tool now, then answer from its result. "
     "If no tool can help, say that you do not know."
 )
 GAVE_UP = "I could not finish this. Please write to help@kestrel-outdoor.example and a person will help you."
@@ -45,6 +45,10 @@ class State(TypedDict):
     reminded: bool
 
 
+def gave_up(state: "State") -> bool:
+    return state["messages"][-1].text == GAVE_UP
+
+
 def looked_up(messages: list[AnyMessage]) -> bool:
     """Has a tool been used since the customer's last message?"""
     for message in reversed(messages):
@@ -63,6 +67,8 @@ def build_agent(model: Any, shop: Shop):
         if state.get("model_calls", 0) >= MAX_MODEL_CALLS:
             return {"messages": [AIMessage(GAVE_UP)]}
         reply = bound.invoke([SystemMessage(SYSTEM), *state["messages"]])
+        if not reply.tool_calls and not reply.text.strip() and state.get("reminded"):
+            reply = AIMessage(GAVE_UP)
         return {"messages": [reply], "model_calls": state.get("model_calls", 0) + 1}
 
     def run_return(customer_id: str, call: RequestReturn) -> str:
@@ -93,7 +99,8 @@ def build_agent(model: Any, shop: Shop):
     def next_step(state: State) -> str:
         if state["messages"][-1].tool_calls:
             return "tools"
-        return END if looked_up(state["messages"]) or state.get("reminded") else "remind"
+        answered = state["messages"][-1].text.strip() and looked_up(state["messages"])
+        return END if answered or state.get("reminded") or gave_up(state) else "remind"
 
     def remind(state: State) -> dict:
         """Small models like to answer from memory. The prompt is not enough, so the graph checks."""

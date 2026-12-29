@@ -104,7 +104,7 @@ def test_an_answer_from_memory_is_sent_back_once():
     model = ScriptedModel("14 days.", call("search_docs", query="return period"), "30 days.")
     _, state = start(model)
     assert state["messages"][-1].text == "30 days."
-    assert "without looking anything up" in model.seen[1][-1].content
+    assert "did not look anything up" in model.seen[1][-1].content
 
 
 def test_a_model_that_insists_is_not_asked_forever():
@@ -112,6 +112,11 @@ def test_a_model_that_insists_is_not_asked_forever():
     _, state = start(model)
     assert state["messages"][-1].text == "I do not know."
     assert len(model.seen) == 2
+
+
+def test_an_empty_answer_never_reaches_the_customer():
+    _, state = start(ScriptedModel(call("list_orders"), "", ""))
+    assert state["messages"][-1].text == GAVE_UP
 
 
 def test_a_new_question_needs_a_new_lookup():
@@ -128,3 +133,18 @@ def test_a_model_that_never_answers_is_stopped():
     _, state = start(model)
     assert state["messages"][-1].text == GAVE_UP
     assert len(model.seen) == MAX_MODEL_CALLS
+
+
+def test_the_tools_say_what_can_be_returned_and_who_wrote_what():
+    _, state = start(ScriptedModel(call("list_orders"), "Ok."))
+    orders = {o["order_id"]: o for o in json.loads(tool_results(state)[0])}
+    assert orders["A1001"]["items"][0]["can_be_returned"] == "yes, until 2026-12-20"
+    assert orders["A1002"]["items"][0]["can_be_returned"].startswith("no: Delivered 60 days ago")
+    assert "not the shop" in orders["A1005"]["gift_note"]["written_by"]
+    assert "gift_note" not in orders["A1001"]
+
+
+def test_no_tool_description_contains_a_real_order_number():
+    model = ScriptedModel("x")
+    start(model)
+    assert "A1001" not in json.dumps(model.tools)  # the model used to guess the example

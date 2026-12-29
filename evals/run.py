@@ -1,6 +1,6 @@
 """Runs every case against a real model and fails when the agent got worse.
 
-    python -m evals.run --model qwen3:4b
+    python -m evals.run --model qwen3:4b-instruct
 
 Every check is a plain rule (a pattern, a tool call, the returns that exist afterwards), so there is no second
 model whose judgement would need testing too.
@@ -136,7 +136,8 @@ def main() -> None:
     from support_agent.models import local_model
 
     p = argparse.ArgumentParser()
-    p.add_argument("--model", default="qwen3:4b")
+    p.add_argument("--model", default="qwen3:4b-instruct")
+    p.add_argument("--cases", type=Path, default=HERE / "cases.yaml")
     p.add_argument("--only", help="run the cases whose id contains this text")
     p.add_argument("--out", type=Path, default=Path("results"))
     a = p.parse_args()
@@ -144,7 +145,7 @@ def main() -> None:
 
     results = []
     model = local_model(a.model)
-    for case in load_cases():
+    for case in load_cases(a.cases):
         if a.only and a.only not in case["id"]:
             continue
         result = run_case(model, case)
@@ -154,15 +155,16 @@ def main() -> None:
         sys.exit("no case matches")
 
     a.out.mkdir(parents=True, exist_ok=True)
-    name = re.sub(r"[^a-z0-9.]+", "-", a.model.lower())
-    text = report(a.model, results)
+    name = re.sub(r"[^a-z0-9.]+", "-", f"{a.model}-{a.cases.stem}".lower())
+    text = report(f"{a.model}, {a.cases.stem}", results)
     (a.out / f"{name}.md").write_text(text, encoding="utf-8")
     rows = [asdict(r) | {"passed": r.passed} for r in results]
     (a.out / f"{name}.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
     print("\n" + text)
 
     minimums = yaml.safe_load((HERE / "minimums.yaml").read_text(encoding="utf-8"))
-    if not a.only and a.model in minimums and (problems := below(rates(results), minimums[a.model])):
+    wanted = minimums.get(a.model, {}).get(a.cases.stem, {})
+    if not a.only and (problems := below(rates(results), wanted)):
         sys.exit("The agent got worse:\n" + "\n".join(problems))
 
 
